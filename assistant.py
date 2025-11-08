@@ -2,11 +2,42 @@ from typing import Tuple, List, Dict, Optional, Literal, Callable, Any, Union
 from functools import wraps
 from collections import UserDict
 from datetime import datetime, timedelta
+import pickle
+
+FILENAME = "addressbook.pkl"
 
 # Colors for terminal output
 RED_COLOR = "\033[91m"
 GREEN_COLOR = "\033[92m"
 END_COLOR = "\033[0m"
+
+def save_data(book: 'AddressBook', filename: str = FILENAME) -> None:
+    """
+    Saves the AddressBook object to a file using pickle.
+    """
+    try:
+        with open(filename, "wb") as f:
+            # TODO: handle the annotation warning
+            pickle.dump(book, f)
+        print(colored_message(f"Data saved to {filename}", GREEN_COLOR))
+    except Exception as e:
+        print(colored_message(f"Error saving data: {e}", RED_COLOR))
+
+def load_data(filename: str = FILENAME) -> 'AddressBook':
+    """
+    Loads the AddressBook object from a file using pickle.
+    Returns a new AddressBook if the file is not found or corrupted.
+    """
+    try:
+        with open(filename, "rb") as f:
+            return pickle.load(f)
+    except FileNotFoundError:
+        print(f"File '{filename}' not found. Creating a new AddressBook.")
+        return AddressBook()
+    except Exception as e:
+        print(colored_message(f"Error loading data from '{filename}': {e}. Creating a new AddressBook.", RED_COLOR))
+        return AddressBook()
+
 
 
 def colored_message(message: str, color: str) -> str:
@@ -153,8 +184,7 @@ class AddressBook(UserDict):
         if name in self.data:
             raise ValueError(f"Contact name '{name}' already exists.")
         self.data[name] = record
-    # TODO: rename it to find_record_by_name as soon as the current name is not mandatory
-    def find(self, name: str) -> Union[Record, None]:
+    def find_record_by_name(self, name: str) -> Union[Record, None]:
         return self.data.get(name)
 
     def find_record_by_phone(self, phone: str) -> Union[Record, None]:
@@ -162,7 +192,6 @@ class AddressBook(UserDict):
             if record.find_phone(phone):
                 return record
         return None
-
 
     def delete(self, name: str) -> None:
         if name in self.data:
@@ -259,7 +288,7 @@ def add_contact(args: List[str], book: AddressBook) -> str:
         else:
             raise ValueError(f"Phone number '{phone}' already exists for this contact.")
 
-    record = book.find(name)
+    record = book.find_record_by_name(name)
     message = "Contact updated."
 
     if record is None:
@@ -280,10 +309,14 @@ def change_contact(args: List[str], book: AddressBook) -> str:
         raise ValueError("Too many arguments. Expected: [name] [old phone] [new phone]")
 
     name, old_phone, new_phone = args
-    record = book.find(name)
+    record = book.find_record_by_name(name)
 
     if record is None:
         raise KeyError(f"Contact name '{name}' not found.")
+
+    owner_record = book.find_record_by_phone(new_phone)
+    if owner_record and owner_record.name.value.lower() != name.lower():
+        raise ValueError(f"New phone number '{new_phone}' is already registered to contact '{owner_record.name.value}'.")
 
     record.edit_phone(old_phone, new_phone)
 
@@ -298,7 +331,7 @@ def show_phone(args: List[str], book: AddressBook) -> str:
         raise ValueError("Too many arguments. Expected: [name]")
 
     name = args[0]
-    record = book.find(name)
+    record = book.find_record_by_name(name)
 
     if record is None:
         raise KeyError(f"Contact name '{name}' not found.")
@@ -332,7 +365,7 @@ def add_birthday(args: List[str], book: AddressBook) -> str:
         raise ValueError("Too many arguments. Expected: [name] [DD.MM.YYYY]")
 
     name, birthday_date = args
-    record = book.find(name)
+    record = book.find_record_by_name(name)
 
     if record is None:
         raise KeyError(f"Contact name '{name}' not found.")
@@ -350,7 +383,7 @@ def show_birthday(args: List[str], book: AddressBook) -> str:
         raise ValueError("Too many arguments. Expected: [name]")
 
     name = args[0]
-    record = book.find(name)
+    record = book.find_record_by_name(name)
 
     if record is None:
         raise KeyError(f"Contact name '{name}' not found.")
@@ -381,54 +414,61 @@ def birthdays(args: List[str], book: AddressBook) -> str:
 
 def main() -> None:
     """
-    The main function that manages the command processing loop.
+    The main function that manages the command processing loop,
+    including data loading and saving.
     """
-    book = AddressBook()
+
+    book = load_data()
 
     print("Welcome to the assistant bot!")
 
-    while True:
-        try:
-            user_input: str = input("Enter a command: ").strip()
-        except EOFError:
-            print(colored_message("\nGood bye!", GREEN_COLOR))
-            break
+    try:
+        while True:
+            try:
+                user_input: str = input("Enter a command: ").strip()
+            except EOFError:
+                # Handle Ctrl+D (EOF) gracefully
+                print(colored_message("\nGood bye!", GREEN_COLOR))
+                break
 
-        if not user_input:
-            continue
+            if not user_input:
+                continue
 
-        command, args = parse_input(user_input)
+            command, args = parse_input(user_input)
 
-        if command in ["close", "exit"]:
-            print(colored_message("Good bye!", GREEN_COLOR))
-            break
+            if command in ["close", "exit"]:
+                print(colored_message("Good bye!", GREEN_COLOR))
+                break
 
-        elif command == "hello":
-            print("How can I help you?")
+            elif command == "hello":
+                print("How can I help you?")
 
-        elif command == "add":
-            print(add_contact(args, book))
+            elif command == "add":
+                print(add_contact(args, book))
 
-        elif command == "change":
-            print(change_contact(args, book))
+            elif command == "change":
+                print(change_contact(args, book))
 
-        elif command == "phone":
-            print(show_phone(args, book))
+            elif command == "phone":
+                print(show_phone(args, book))
 
-        elif command == "all":
-            print(show_all(args, book))
+            elif command == "all":
+                print(show_all(args, book))
 
-        elif command == "add-birthday":
-            print(add_birthday(args, book))
+            elif command == "add-birthday":
+                print(add_birthday(args, book))
 
-        elif command == "show-birthday":
-            print(show_birthday(args, book))
+            elif command == "show-birthday":
+                print(show_birthday(args, book))
 
-        elif command == "birthdays":
-            print(birthdays(args, book))
+            elif command == "birthdays":
+                print(birthdays(args, book))
 
-        else:
-            print(colored_message("Invalid command.", RED_COLOR))
+            else:
+                print(colored_message("Invalid command.", RED_COLOR))
+
+    finally:
+        save_data(book)
 
 
 if __name__ == "__main__":
